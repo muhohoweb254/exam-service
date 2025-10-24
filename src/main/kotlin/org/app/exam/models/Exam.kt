@@ -1,6 +1,7 @@
 package org.app.exam.models
 
 import jakarta.persistence.*
+import java.util.*
 
 @Table(name = "exam")
 @Entity
@@ -19,7 +20,17 @@ open class Exam(
     open var assessmentType: Int,
 
     @Column(name = "score",  nullable = false)
-    open var score: Int
+    open var score: Int,
+
+    @Column(name = "unitUUID",  nullable = false)
+    open var unitUUID: UUID
 ) {
-    constructor() : this(1,"","",1,1)
+    constructor() : this(
+        1,
+        "",
+        "",
+        1,
+        1,
+        unitUUID = UUID.randomUUID()
+    )
 }

@@ -38,6 +38,6 @@ out/
 
 ### Kotlin ###
 .kotlin
-Dockerfile
 .env
+src/main/resources/application-dev.yml
 

@@ -61,7 +61,7 @@ docker push muhohoweb/exam-image:"$new_version" &&
 
 # Git add, commit, and push
 git add VERSION &&
-git commit -m " Add column level encryption/decryption $new_version" &&
+git commit -m "Update exams to version : $new_version" &&
 git push origin main &&
 
 # Create and push Git tag

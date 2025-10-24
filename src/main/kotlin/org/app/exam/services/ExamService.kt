@@ -1,70 +1,91 @@
 package org.app.exam.services
 
 import org.app.exam.repositories.ExamRepository
-import org.app.exam.clients.UsersClient
 import org.app.exam.dto.ExamRequestDto
 import org.app.exam.dto.MessageResponseDto
 import org.app.exam.dto.StudentAssessmentDTO
+import org.app.exam.dto.StudentExistsResponse
 import org.app.exam.models.Exam
 import org.springframework.http.ResponseEntity
 import org.springframework.stereotype.Service
+import java.util.UUID
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.PageImpl
+import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Pageable
+import org.springframework.data.domain.Sort
 
 @Service
 class ExamService(
     private val examRepository: ExamRepository,
-    private val usersClient: UsersClient,
+    private val studentsGrpcClient: StudentsGrpcClient
 ) {
 
-    fun getAllRecords(studentId: String? = null): MutableList<StudentAssessmentDTO> {
-        val studentAssessmentList = mutableListOf<StudentAssessmentDTO>()
-        println(studentId)
-        val exams = if (studentId != null) {
-            examRepository.findByStudentId(studentId) // Assumes a method to find exams by student admNo
-        } else run {
-            examRepository.findAll()
+    fun getAllRecords(
+        studentId: String? = null,
+        page: Int = 0,
+        size: Int = 10
+    ): Page<StudentAssessmentDTO> {
+        val pageable = PageRequest.of(page, size, Sort.by("id").descending())
+
+        val examsPage: Page<Exam> = if (studentId != null) {
+            examRepository.findByStudentId(studentId, pageable)
+        } else {
+            examRepository.findAll(pageable)
         }
 
-        exams.forEach { exam: Exam? ->
-            if (exam != null) {
-                exam.id?.let {
-
-                    val studentName = usersClient.getUserById(exam.studentId).name
+        val studentAssessmentList = examsPage.content.mapNotNull { exam ->
+            exam.id?.let {
+                try {
+                    val student = studentsGrpcClient.getStudentById(UUID.fromString(exam.studentId))
                     val assessmentTypeString = when (exam.assessmentType) {
                         0 -> "CAT"
                         else -> "Main Exam"
                     }
-                    val assessmentObject = StudentAssessmentDTO(
+                    StudentAssessmentDTO(
                         id = it.toInt(),
-                        studentName = studentName,
+                        studentName = student?.name ?: "Unknown",
                         semester = exam.semester,
                         assessmentType = assessmentTypeString,
                         score = exam.score
                     )
-                    studentAssessmentList.add(assessmentObject)
+                } catch (e: IllegalArgumentException) {
+                    null // Skip invalid UUIDs
                 }
             }
         }
-        return studentAssessmentList
+
+        return PageImpl(studentAssessmentList, pageable, examsPage.totalElements)
     }
 
 
+
     fun saveExam(examRequestDto: ExamRequestDto):ResponseEntity<MessageResponseDto>{
-        val studentExists = usersClient.studentExistsByAdmNo(examRequestDto.admNo)
-        if (studentExists){
 
-            val student = usersClient.getUserByAdmNo(examRequestDto.admNo)
-            val examRecord = Exam(
-                id = null,
-                studentId = student.id.toString(),
-                semester = examRequestDto.semester,
-                assessmentType = examRequestDto.assessmentType.toInt(),
-                score = examRequestDto.score.toInt(),
-            )
-            examRepository.save(examRecord)
-
-            return ResponseEntity.ok(MessageResponseDto(("Exam record saved successfully")))
-        }else{
-            return ResponseEntity.badRequest().body(MessageResponseDto("Student does not exist"))
+        try {
+            val studentExists = studentsGrpcClient.studentExists(examRequestDto.admNo)
+            println("============ $studentExists =====================")
+            if (studentExists) {
+                val student = studentsGrpcClient.getStudentByAdmNo(examRequestDto.admNo)
+                val exam = Exam(
+                    id = null,  // or use examRequestDto.id if you're updating
+                    studentId = student.id,
+                    semester = examRequestDto.semester,
+                    assessmentType = examRequestDto.assessmentType,
+                    score = examRequestDto.score,
+                    unitUUID = examRequestDto.unit
+                )
+                examRepository.save(exam)
+                return ResponseEntity.ok(MessageResponseDto("Exam record saved successfully"))
+            } else {
+                return ResponseEntity.badRequest().body(MessageResponseDto("Student does not exist"))
+            }
+        } catch (e: Exception) {
+            // Log the exception or handle it as per your application's requirement
+            // For example, logging it and returning a general error message
+            // It's a good practice to log the actual exception message and stack trace in your logs
+            println("Error saving exam: ${e.message}")
+            return ResponseEntity.internalServerError().body(MessageResponseDto("Failed to save exam record due to an internal error"))
         }
     }
 }
